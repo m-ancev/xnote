@@ -1,7 +1,7 @@
 Source: xnote
 Section: x11
 Priority: optional
-Maintainer: Norvi <apt@globalentry.systems>
+Maintainer: NorviTech <apt@globalentry.systems>
 Build-Depends:
  debhelper-compat (= 13),
  autoconf,
@@ -19,7 +19,7 @@ Build-Depends:
  libpango1.0-dev,
  libgdk-pixbuf-2.0-dev,
  golang-go (>= 2:1.26~1)
-Standards-Version: 4.6.2
+Standards-Version: 4.7.2
 Homepage: https://github.com/spencernorton/xnote
 Rules-Requires-Root: no
 
@@ -36,7 +36,8 @@ Recommends:
  gnome-shell-extension-xnote-placement,
  libsecret-tools,
  rclone,
- rsync
+ rsync,
+ norvi-archive-keyring
 Description: sticky note application for the desktop (XNote, GTK 4 fork)
  XNote is a sticky note application that strives to be simple, fault-tolerant
  and customizable. XNote consists of independent pad windows, each being a text

@@ -1,4 +1,10 @@
 # Changelog
+## Unreleased
+
+- Add Fedora packaging, standalone startup, last-note exit and a Shift+Delete shortcut that takes priority over Cut.
+- Embed pasted images in note files and resize their previews with the window.
+
+
 
 ## 3.3.5 — 2026-12-01
 

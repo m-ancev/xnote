@@ -245,6 +245,96 @@ xpad_text_buffer_get_property (GObject *object, guint prop_id, GValue *value, GP
 	}
 }
 
+/* One PNG per inline object, embedded in the existing tag stream. */
+#define IMAGE_PREFIX "xnote-png:"
+typedef struct { GObject parent; GdkTexture *texture; gchar *png; int width; } NoteImage;
+typedef GObjectClass NoteImageClass;
+static void image_iface (GdkPaintableInterface *iface);
+G_DEFINE_TYPE_WITH_CODE (NoteImage, note_image, G_TYPE_OBJECT,
+	G_IMPLEMENT_INTERFACE (GDK_TYPE_PAINTABLE, image_iface))
+static void image_free (GObject *object)
+{
+	NoteImage *im = (NoteImage *) object;
+	g_clear_object (&im->texture);
+	g_free (im->png);
+	G_OBJECT_CLASS (note_image_parent_class)->finalize (object);
+}
+static void note_image_class_init (NoteImageClass *klass) { klass->finalize = image_free; }
+static void note_image_init (NoteImage *im) { im->width = 180; }
+static int image_width (GdkPaintable *p) { return ((NoteImage *) p)->width; }
+static int image_height (GdkPaintable *p)
+{
+	NoteImage *im = (NoteImage *) p;
+	return MAX (1, (int) ((double) im->width * gdk_texture_get_height (im->texture)
+		/ gdk_texture_get_width (im->texture) + 0.5));
+}
+static void image_snapshot (GdkPaintable *p, GdkSnapshot *s, double w, double h)
+{
+	gdk_paintable_snapshot (GDK_PAINTABLE (((NoteImage *) p)->texture), s, w, h);
+}
+static void image_iface (GdkPaintableInterface *iface)
+{
+	iface->snapshot = image_snapshot;
+	iface->get_intrinsic_width = image_width;
+	iface->get_intrinsic_height = image_height;
+}
+static void image_resize (GtkWindow *window, GParamSpec *spec, NoteImage *im)
+{
+	int w, h;
+	(void) spec;
+	gtk_window_get_default_size (window, &w, &h);
+	int width = MIN (gdk_texture_get_width (im->texture), MAX (32, w - 42));
+	if (width != im->width) {
+		im->width = width;
+		gdk_paintable_invalidate_size (GDK_PAINTABLE (im));
+	}
+}
+static void insert_image (XpadTextBuffer *buffer, GtkTextIter *iter, GdkTexture *texture, const gchar *png)
+{
+	NoteImage *im = g_object_new (note_image_get_type (), NULL);
+	im->texture = g_object_ref (texture);
+	im->png = g_strdup (png);
+	if (buffer->priv->pad) {
+		GtkWindow *window = GTK_WINDOW (buffer->priv->pad);
+		image_resize (window, NULL, im);
+		g_signal_connect_object (window, "notify::default-width", G_CALLBACK (image_resize), im, 0);
+	}
+	gtk_text_buffer_insert_paintable (GTK_TEXT_BUFFER (buffer), iter, GDK_PAINTABLE (im));
+	g_object_unref (im);
+}
+static void pasted_image (GObject *source, GAsyncResult *res, gpointer data)
+{
+	GtkTextView *view = data;
+	GdkTexture *texture = gdk_clipboard_read_texture_finish (GDK_CLIPBOARD (source), res, NULL);
+	if (texture && gtk_widget_get_root (GTK_WIDGET (view)) && gtk_text_view_get_editable (view)) {
+		GtkTextBuffer *b = gtk_text_view_get_buffer (view);
+		GBytes *bytes = gdk_texture_save_to_png_bytes (texture);
+		gchar *png = g_base64_encode (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
+		GtkTextIter iter;
+		gtk_text_buffer_begin_user_action (b);
+		gtk_text_buffer_delete_selection (b, TRUE, TRUE);
+		gtk_text_buffer_get_iter_at_mark (b, &iter, gtk_text_buffer_get_insert (b));
+		insert_image (XPAD_TEXT_BUFFER (b), &iter, texture, png);
+		gtk_text_buffer_end_user_action (b);
+		gtk_text_view_scroll_mark_onscreen (view, gtk_text_buffer_get_insert (b));
+		g_free (png);
+		g_bytes_unref (bytes);
+	}
+	g_clear_object (&texture);
+	g_object_unref (view);
+}
+void xpad_image_paste (GtkTextView *view, gpointer unused)
+{
+	(void) unused;
+	GdkClipboard *clip = gtk_widget_get_clipboard (GTK_WIDGET (view));
+	GdkContentFormats *formats = gdk_clipboard_get_formats (clip);
+	if (!gdk_content_formats_contain_gtype (formats, GDK_TYPE_TEXTURE) &&
+	    !gdk_content_formats_contain_mime_type (formats, "image/png")) return;
+	g_signal_stop_emission_by_name (view, "paste-clipboard");
+	if (gtk_text_view_get_editable (view))
+		gdk_clipboard_read_texture_async (clip, NULL, pasted_image, g_object_ref (view));
+}
+
 void
 xpad_text_buffer_set_text_with_tags (XpadTextBuffer *buffer, const gchar *text)
 {
@@ -291,7 +381,21 @@ xpad_text_buffer_set_text_with_tags (XpadTextBuffer *buffer, const gchar *text)
 		}
 		else
 		{
-			if (tokens[count][0] != '/')
+			if (g_str_has_prefix (tokens[count], IMAGE_PREFIX)) {
+				const gchar *png = tokens[count] + strlen (IMAGE_PREFIX);
+				gsize len;
+				guchar *raw = g_base64_decode (png, &len);
+				GBytes *bytes = g_bytes_new_take (raw, len);
+				GdkTexture *texture = gdk_texture_new_from_bytes (bytes, NULL);
+				if (texture) {
+					insert_image (buffer, &end, texture, png);
+					g_object_unref (texture);
+				} else {
+					gtk_text_buffer_insert (GTK_TEXT_BUFFER (buffer), &end, "[Unreadable image]", -1);
+				}
+				g_bytes_unref (bytes);
+			}
+			else if (tokens[count][0] != '/')
 			{
 				tags = g_list_prepend (tags, tokens[count]);
 			}
@@ -378,7 +482,23 @@ xpad_text_buffer_get_text_with_tags (XpadTextBuffer *buffer)
 		if (gtk_text_iter_is_end (&start))
 			done = TRUE;
 		prev = start;
-		gtk_text_iter_forward_to_tag_toggle (&start, NULL);
+		if (!done && gtk_text_iter_get_paintable (&start)) {
+			GdkPaintable *obj = gtk_text_iter_get_paintable (&start);
+			if (G_TYPE_CHECK_INSTANCE_TYPE (obj, note_image_get_type ())) {
+				oldtext = text;
+				text = g_strconcat (oldtext, tag_char_utf8, IMAGE_PREFIX,
+					((NoteImage *) obj)->png, tag_char_utf8, NULL);
+				g_free (oldtext);
+			}
+			gtk_text_iter_forward_char (&start);
+			prev = start;
+		} else if (!done) {
+			GtkTextIter limit = start;
+			gtk_text_iter_forward_to_tag_toggle (&limit, NULL);
+			while (gtk_text_iter_compare (&start, &limit) < 0 &&
+			       !gtk_text_iter_get_paintable (&start))
+				gtk_text_iter_forward_char (&start);
+		}
 	}
 
 	return text;

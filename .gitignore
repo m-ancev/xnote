@@ -99,3 +99,5 @@ tests/*.trs
 # committed by accident in the Phase A commit and nothing consumes the
 # tracked copy.
 cloud-helper/xnote-cloud-backup
+
+/dist/

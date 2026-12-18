@@ -1,3 +1,22 @@
+## XNote for Fedora
+
+This fork of [XNote](https://github.com/spencernorton/xnote) adds inline image
+paste and a standalone desktop configuration. **Use the [Fedora build guide](packaging/fedora/README.md)**
+for this version. The Ubuntu and Snap instructions below describe upstream.
+
+Press **Ctrl+V** to paste a screenshot. The preview scales with the window.
+The original resolution is stored in the note. **Ctrl+N** creates a note,
+**Ctrl+W** closes one and **Shift+Delete** deletes one. Closing the last note
+quits the app. A normal launch brings a note into view. The toolbar, tray
+and login startup default to off. No Shell extension is required.
+
+**Image safety:** Back up the entire XNote configuration directory before
+switching builds. Older builds can strip images when they save a note.
+Undo after deleting an image can restore only a placeholder. Keep a copy
+of important images outside XNote.
+
+---
+
 <p align="center">
   <img src="images/hicolor/scalable/apps/xnote.svg" alt="XNote icon" width="96">
 </p>

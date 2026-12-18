@@ -74,6 +74,8 @@ void xpad_text_buffer_thaw_undo (XpadTextBuffer *buffer);
 gchar *xpad_text_buffer_escape_segment   (const gchar *text);
 gchar *xpad_text_buffer_unescape_segment (const gchar *text);
 
+void xpad_text_buffer_set_pad (XpadTextBuffer *buffer, XpadPad *pad);
+void xpad_image_paste (GtkTextView *view, gpointer unused);
 G_END_DECLS
 
 #endif /* __XPAD_TEXT_BUFFER_H__ */

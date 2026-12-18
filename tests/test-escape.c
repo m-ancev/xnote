@@ -1,18 +1,9 @@
-/*
- * test-escape.c — unit tests for the U+E000 escape scheme in xpad-text-buffer.
- *
- * Tests the escape_segment / unescape_segment helpers directly (they are
- * exported as xpad_text_buffer_escape_segment / xpad_text_buffer_unescape_segment
- * for exactly this purpose).  No GtkTextBuffer, no display, no XpadPad needed.
- */
+/* Headless tests for escaped text and embedded PNG records. */
 
 #include <glib.h>
 #include <string.h>
 
-/* Pull in only the escape helpers — forward-declare to avoid dragging in
- * the full xpad-text-buffer.h dependency chain (XpadPad, GtkSourceBuffer…). */
-gchar *xpad_text_buffer_escape_segment   (const gchar *text);
-gchar *xpad_text_buffer_unescape_segment (const gchar *text);
+#include "../src/xpad-text-buffer.h"
 
 /* U+E000 TAG_CHAR, U+E001 ESC_CHAR, U+E002 ESC_PLACEHOLDER encoded as UTF-8. */
 #define TAG_UTF8  "\xee\x80\x80"   /* U+E000 */
@@ -135,10 +126,38 @@ test_empty_string (void)
 	g_free (back);
 }
 
+static void
+test_inline_images (void)
+{
+	const guint8 pixel[] = {42, 80, 120, 255};
+	GBytes *rgba = g_bytes_new_static (pixel, sizeof pixel);
+	GdkTexture *texture = gdk_memory_texture_new (1, 1, GDK_MEMORY_R8G8B8A8, rgba, 4);
+	GBytes *png = gdk_texture_save_to_png_bytes (texture);
+	gchar *encoded = g_base64_encode (g_bytes_get_data (png, NULL), g_bytes_get_size (png));
+	gchar *record = g_strconcat (TAG_UTF8 "xnote-png:", encoded, TAG_UTF8, NULL);
+	gchar *note = g_strconcat ("a", record, record, "b", NULL);
+	XpadTextBuffer *buffer = xpad_text_buffer_new (NULL);
+	xpad_text_buffer_set_text_with_tags (buffer, note);
+	GtkTextIter pos;
+	gtk_text_buffer_get_iter_at_offset (GTK_TEXT_BUFFER (buffer), &pos, 1);
+	g_assert_nonnull (gtk_text_iter_get_paintable (&pos));
+	gchar *saved = xpad_text_buffer_get_text_with_tags (buffer);
+	g_assert_cmpstr (saved, ==, note);
+	g_free (saved);
+	g_object_unref (buffer);
+	g_free (note);
+	g_free (record);
+	g_free (encoded);
+	g_bytes_unref (png);
+	g_object_unref (texture);
+	g_bytes_unref (rgba);
+}
+
 int
 main (int argc, char **argv)
 {
 	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/images/round_trip", test_inline_images);
 
 	g_test_add_func ("/escape/plain_unchanged",       test_plain_text_unchanged);
 	g_test_add_func ("/escape/tag_char_escaped",      test_tag_char_escaped);

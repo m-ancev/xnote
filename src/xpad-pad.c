@@ -375,6 +375,8 @@ static void xpad_pad_constructed (GObject *object)
 
 	/* textview and scrollbar */
 	pad->priv->textview = GTK_WIDGET (XPAD_TEXT_VIEW (xpad_text_view_new (pad->priv->settings, pad)));
+	xpad_text_buffer_set_pad (XPAD_TEXT_BUFFER (gtk_text_view_get_buffer (GTK_TEXT_VIEW (pad->priv->textview))), pad);
+	g_signal_connect (pad->priv->textview, "paste-clipboard", G_CALLBACK (xpad_image_paste), NULL);
 	pad->priv->scrollbar = GTK_WIDGET (g_object_new (GTK_TYPE_SCROLLED_WINDOW,
 		"hadjustment", NULL,
 		"hscrollbar-policy", GTK_POLICY_NEVER,
@@ -446,7 +448,13 @@ static void xpad_pad_constructed (GObject *object)
 		                  gtk_named_action_new (action)))
 	PAD_ACCEL ("<Control>q", "pad.quit");
 	PAD_ACCEL ("<Control>n", "pad.new");
-	PAD_ACCEL ("<Shift>Delete", "pad.delete");
+	/* GtkTextView consumes Shift+Delete as Cut during bubbling. */
+	GtkEventController *deletion = gtk_shortcut_controller_new ();
+	gtk_event_controller_set_propagation_phase (deletion, GTK_PHASE_CAPTURE);
+	gtk_shortcut_controller_add_shortcut (GTK_SHORTCUT_CONTROLLER (deletion),
+		gtk_shortcut_new (gtk_shortcut_trigger_parse_string ("<Shift>Delete"),
+		                  gtk_named_action_new ("pad.delete")));
+	gtk_widget_add_controller (GTK_WIDGET (pad), deletion);
 	PAD_ACCEL ("F5", "pad.reload");
 	PAD_ACCEL ("<Control>w", "pad.close");
 	PAD_ACCEL ("<Control>z", "pad.undo");
@@ -838,7 +846,9 @@ xpad_pad_clipboard_has_text (XpadPad *pad)
 {
 	GdkClipboard *clipboard = gtk_widget_get_clipboard (GTK_WIDGET (pad));
 	GdkContentFormats *formats = gdk_clipboard_get_formats (clipboard);
-	return gdk_content_formats_contain_gtype (formats, G_TYPE_STRING)
+	return gdk_content_formats_contain_gtype (formats, GDK_TYPE_TEXTURE)
+	    || gdk_content_formats_contain_mime_type (formats, "image/png")
+	    || gdk_content_formats_contain_gtype (formats, G_TYPE_STRING)
 	    || gdk_content_formats_contain_mime_type (formats, "text/plain");
 }
 
@@ -983,8 +993,7 @@ xpad_pad_close (XpadPad *pad)
 	 * shutdown persists it as visible (with its latest size/content) rather
 	 * than recording it hidden.
 	 */
-	if (!xpad_tray_has_indicator () &&
-	    gtk_widget_get_visible (GTK_WIDGET (pad)) &&
+	if (gtk_widget_get_visible (GTK_WIDGET (pad)) &&
 	    xpad_pad_group_num_visible_pads (pad->priv->group) <= 1)
 	{
 		xpad_app_quit ();
@@ -1031,7 +1040,7 @@ should_confirm_delete (XpadPad *pad)
 
 	buffer = GTK_SOURCE_BUFFER (gtk_text_view_get_buffer (GTK_TEXT_VIEW (pad->priv->textview)));
 	gtk_text_buffer_get_bounds (GTK_TEXT_BUFFER (buffer), &s, &e);
-	content = gtk_text_buffer_get_text (GTK_TEXT_BUFFER (buffer), &s, &e, FALSE);
+	content = gtk_text_buffer_get_slice (GTK_TEXT_BUFFER (buffer), &s, &e, FALSE);
 
 	confirm = strcmp (g_strstrip (content), "") != 0;
 
@@ -1101,6 +1110,8 @@ xpad_pad_delete (XpadPad *pad)
 		xpad_pad_group_remove (group, GTK_WIDGET (pad));
 	gtk_window_destroy (GTK_WINDOW (pad));
 	g_object_unref (pad);
+	if (group && !xpad_pad_group_num_visible_pads (group))
+		xpad_app_quit ();
 }
 
 static void
@@ -1952,11 +1963,7 @@ xpad_pad_copy (XpadPad *pad)
 static void
 xpad_pad_paste (XpadPad *pad)
 {
-	gtk_text_buffer_paste_clipboard (
-		gtk_text_view_get_buffer (GTK_TEXT_VIEW (pad->priv->textview)),
-		gtk_widget_get_clipboard (pad->priv->textview),
-		NULL,
-		TRUE);
+	g_signal_emit_by_name (pad->priv->textview, "paste-clipboard");
 }
 
 static void

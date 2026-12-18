@@ -5,7 +5,7 @@ Summary: Standalone GTK sticky notes with embedded images
 License: GPL-3.0-or-later
 URL: https://github.com/m-ancev/xnote
 Source0: %{name}-%{version}.tar.gz
-BuildRequires: gcc, make, autoconf, automake, gettext-devel, intltool, libtool
+BuildRequires: redhat-rpm-config, gcc, make, autoconf, automake, gettext-devel, intltool, libtool
 BuildRequires: pkgconfig(gtk4), pkgconfig(libadwaita-1), pkgconfig(gtksourceview-5)
 BuildRequires: dbus-daemon, python3
 

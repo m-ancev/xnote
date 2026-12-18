@@ -388,7 +388,7 @@ encode_picture (GdkTexture *texture)
 	int w = gdk_texture_get_width (texture), h = gdk_texture_get_height (texture);
 	if ((gint64) w * h > 4000000 || gdk_texture_get_format (texture) > GDK_MEMORY_B8G8R8)
 		return bytes;
-#if GTK_CHECK_VERSION(4,16,0)
+#if GTK_MINOR_VERSION >= 16
 	if (!gdk_color_state_equal (gdk_texture_get_color_state (texture), gdk_color_state_get_srgb ()))
 		return bytes;
 #endif

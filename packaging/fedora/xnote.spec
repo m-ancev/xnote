@@ -1,6 +1,6 @@
 Name: xnote
 Version: 3.3.5
-Release: 3.local%{?dist}
+Release: 4.local%{?dist}
 Summary: Standalone GTK sticky notes with embedded images
 License: GPL-3.0-or-later
 URL: https://github.com/m-ancev/xnote
@@ -23,10 +23,12 @@ python3 tests/public-check.py
 make check GO=
 %install
 %make_install GO=
+install -m755 packaging/fedora/xnote-snapshot %{buildroot}%{_bindir}/xnote-snapshot
 rm -f %{buildroot}%{_mandir}/man1/xnote-cloud-backup.1
 %files
 %license COPYING NOTICE src/COPYING.LESSER
 %{_bindir}/xnote
+%{_bindir}/xnote-snapshot
 %{_datadir}/applications/xnote.desktop
 %{_datadir}/metainfo/tech.norvi.xnote.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/xnote*.svg

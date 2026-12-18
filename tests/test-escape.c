@@ -144,6 +144,19 @@ test_inline_images (void)
 	gchar *saved = xpad_text_buffer_get_text_with_tags (buffer);
 	g_assert_cmpstr (saved, ==, note);
 	g_free (saved);
+	GtkTextBuffer *b = GTK_TEXT_BUFFER (buffer);
+	GtkTextIter end = pos;
+	gtk_text_iter_forward_char (&end);
+	gtk_text_buffer_begin_user_action (b);
+	gtk_text_buffer_delete (b, &pos, &end);
+	gtk_text_buffer_end_user_action (b);
+	xpad_text_buffer_undo (buffer);
+	xpad_text_buffer_redo (buffer);
+	g_assert_cmpint (gtk_text_buffer_get_char_count (b), ==, 3);
+	xpad_text_buffer_undo (buffer);
+	saved = xpad_text_buffer_get_text_with_tags (buffer);
+	g_assert_cmpstr (saved, ==, note);
+	g_free (saved);
 	g_object_unref (buffer);
 	g_free (note);
 	g_free (record);
@@ -153,10 +166,26 @@ test_inline_images (void)
 	g_bytes_unref (rgba);
 }
 
+static void
+test_unreadable (void)
+{
+	const gchar *record = TAG_UTF8 "xnote-png:YWJj" TAG_UTF8;
+	XpadTextBuffer *buffer = xpad_text_buffer_new (NULL);
+	xpad_text_buffer_set_text_with_tags (buffer, record);
+	GtkTextIter pos;
+	gtk_text_buffer_get_end_iter (GTK_TEXT_BUFFER (buffer), &pos);
+	gtk_text_buffer_insert (GTK_TEXT_BUFFER (buffer), &pos, "edited", -1);
+	gchar *saved = xpad_text_buffer_get_text_with_tags (buffer);
+	g_assert_cmpstr (saved, ==, TAG_UTF8 "xnote-png:YWJj" TAG_UTF8 "edited");
+	g_free (saved);
+	g_object_unref (buffer);
+}
+
 int
 main (int argc, char **argv)
 {
 	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/images/unreadable", test_unreadable);
 	g_test_add_func ("/images/round_trip", test_inline_images);
 
 	g_test_add_func ("/escape/plain_unchanged",       test_plain_text_unchanged);

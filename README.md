@@ -10,10 +10,18 @@ The original resolution is stored in the note. **Ctrl+N** creates a note,
 quits the app. A normal launch brings a note into view. The toolbar, tray
 and login startup default to off. No Shell extension is required.
 
-**Image safety:** Back up the entire XNote configuration directory before
-switching builds. Older builds can strip images when they save a note.
-Undo after deleting an image can restore only a placeholder. Keep a copy
-of important images outside XNote.
+Drop a local image into a note or paste it with **Ctrl+V**. Double-click
+the picture for a full-size preview and press **Esc** to close it. Paste
+plain text with **Ctrl+Shift+V**. Double-click just below the top resize
+edge to collapse or restore the window. Image notes keep up to 32 undo
+steps. A red square marks an unreadable image whose data is still retained.
+
+**Recovery.** The ten most recently deleted nonempty notes remain on disk
+in the profile’s `deleted` folder. Press **Ctrl+Shift+T** to restore the
+latest as a new note. Right-click a note and choose **Deleted notes** to
+restore or permanently erase this history. To protect pictures before
+switching to an older version, quit and run `xnote-snapshot` on Fedora.
+Older versions can discard images when saving.
 
 ---
 

@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 #include "../config.h"
 
 #include <glib/gi18n.h>
+#include <glib/gstdio.h>
 #include <gtk/gtk.h>
 #include <gtksourceview/gtksource.h>
 
@@ -50,6 +51,7 @@ struct XpadPadPrivate
 	/* saved values */
 	gint x, y;
 	guint width, height;
+	gboolean collapsed;
 	gchar *infoname;
 	gchar *contentname;
 	gboolean sticky;
@@ -377,6 +379,7 @@ static void xpad_pad_constructed (GObject *object)
 	pad->priv->textview = GTK_WIDGET (XPAD_TEXT_VIEW (xpad_text_view_new (pad->priv->settings, pad)));
 	xpad_text_buffer_set_pad (XPAD_TEXT_BUFFER (gtk_text_view_get_buffer (GTK_TEXT_VIEW (pad->priv->textview))), pad);
 	g_signal_connect (pad->priv->textview, "paste-clipboard", G_CALLBACK (xpad_image_paste), NULL);
+	xpad_install_editor_actions (pad->priv->textview);
 	pad->priv->scrollbar = GTK_WIDGET (g_object_new (GTK_TYPE_SCROLLED_WINDOW,
 		"hadjustment", NULL,
 		"hscrollbar-policy", GTK_POLICY_NEVER,
@@ -455,6 +458,7 @@ static void xpad_pad_constructed (GObject *object)
 		gtk_shortcut_new (gtk_shortcut_trigger_parse_string ("<Shift>Delete"),
 		                  gtk_named_action_new ("pad.delete")));
 	gtk_widget_add_controller (GTK_WIDGET (pad), deletion);
+	PAD_ACCEL ("<Control><Shift>t", "pad.restore");
 	PAD_ACCEL ("F5", "pad.reload");
 	PAD_ACCEL ("<Control>w", "pad.close");
 	PAD_ACCEL ("<Control>z", "pad.undo");
@@ -1049,6 +1053,84 @@ should_confirm_delete (XpadPad *pad)
 	return confirm;
 }
 
+/* Private, bounded trash. Only touch timestamped entries created here. */
+static GList *
+deleted_notes (void)
+{
+	g_autofree gchar *dir = g_build_filename (xpad_app_get_config_dir (), "deleted", NULL);
+	GDir *d = g_dir_open (dir, 0, NULL);
+	if (!d) return NULL;
+	GList *files = NULL;
+	const gchar *name;
+	while ((name = g_dir_read_name (d)))
+		if (g_regex_match_simple ("^note-[0-9]+$", name, 0, 0))
+			files = g_list_prepend (files, g_build_filename (dir, name, NULL));
+	g_dir_close (d);
+	return g_list_reverse (g_list_sort (files, (GCompareFunc) g_strcmp0));
+}
+
+static gboolean
+archive_deleted (XpadPad *pad)
+{
+	if (pad->priv->content_load_failed) {
+		xpad_app_error (GTK_WINDOW (pad), _("Cannot delete an unreadable note"), NULL);
+		return FALSE;
+	}
+	GtkTextBuffer *buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (pad->priv->textview));
+	if (!gtk_text_buffer_get_char_count (buffer)) return TRUE;
+	g_autofree gchar *dir = g_build_filename (xpad_app_get_config_dir (), "deleted", NULL);
+	if (g_mkdir_with_parents (dir, 0700) != 0) {
+		xpad_app_error (GTK_WINDOW (pad), _("Cannot create the recovery folder"), NULL);
+		return FALSE;
+	}
+	g_autofree gchar *name = g_strdup_printf ("note-%" G_GINT64_FORMAT, g_get_real_time ());
+	g_autofree gchar *file = g_build_filename (dir, name, NULL);
+	g_autofree gchar *content = xpad_text_buffer_get_text_with_tags (XPAD_TEXT_BUFFER (buffer));
+	if (!fio_set_file (file, content)) return FALSE;
+	GList *files = deleted_notes ();
+	for (GList *old = g_list_nth (files, 10); old; old = old->next)
+		g_unlink (old->data);
+	g_list_free_full (files, g_free);
+	return TRUE;
+}
+
+static void
+restore_deleted (XpadPad *pad)
+{
+	GList *files = deleted_notes ();
+	if (!files) {
+		xpad_app_error (GTK_WINDOW (pad), _("No deleted notes to restore"), NULL);
+		return;
+	}
+	GtkWidget *note = xpad_pad_new_from_file (pad->priv->group, pad->priv->settings, files->data);
+	if (note) {
+		gtk_window_present (GTK_WINDOW (note));
+		XpadPad *restored = XPAD_PAD (note);
+		restored->priv->unsaved_info = restored->priv->unsaved_content = TRUE;
+		xpad_pad_save_content (restored);
+		xpad_pad_save_info (restored);
+		if (!restored->priv->unsaved_info && !restored->priv->unsaved_content)
+			g_unlink (files->data);
+	}
+	g_list_free_full (files, g_free);
+}
+
+static void
+clear_deleted (XpadPad *pad)
+{
+	GtkWidget *dialog = xpad_app_alert_dialog (GTK_WINDOW (pad), "dialog-warning",
+		_("Permanently erase deleted notes?"), _("This cannot be undone."));
+	if (!dialog) return;
+	adw_message_dialog_add_responses (ADW_MESSAGE_DIALOG (dialog), "cancel", _("_Cancel"),
+	                                  "erase", _("_Erase"), NULL);
+	adw_message_dialog_set_default_response (ADW_MESSAGE_DIALOG (dialog), "cancel");
+	adw_message_dialog_set_response_appearance (ADW_MESSAGE_DIALOG (dialog), "erase", ADW_RESPONSE_DESTRUCTIVE);
+	if (g_strcmp0 (xpad_app_alert_dialog_run (dialog), "erase") != 0) return;
+	GList *files = deleted_notes ();
+	for (GList *f = files; f; f = f->next) g_unlink (f->data);
+	g_list_free_full (files, g_free);
+}
+
 static void
 xpad_pad_delete (XpadPad *pad)
 {
@@ -1059,7 +1141,7 @@ xpad_pad_delete (XpadPad *pad)
 		GtkWidget *dialog;
 		const gchar *response;
 
-		dialog = xpad_app_alert_dialog (GTK_WINDOW (pad), "dialog-warning", _("Delete this pad?"), _("All text of this pad will be irrevocably lost."));
+		dialog = xpad_app_alert_dialog (GTK_WINDOW (pad), "dialog-warning", _("Delete this pad?"), _("The last 10 deleted notes are kept locally. Restore or erase them from the note menu."));
 
 		if (!dialog)
 			return;
@@ -1076,6 +1158,8 @@ xpad_pad_delete (XpadPad *pad)
 		if (g_strcmp0 (response, "delete") != 0)
 			return;
 	}
+
+	if (!archive_deleted (pad)) return;
 
 	/* Only once deletion is certain: clear the unsaved flags so the delayed
 	   save can't recreate the files we are about to remove. Doing this before
@@ -1340,6 +1424,7 @@ xpad_pad_size_changed (XpadPad *pad)
 	if (h <= 0)
 		h = gtk_widget_get_height (GTK_WIDGET (pad));
 
+	if (pad->priv->collapsed) h = pad->priv->height;
 	if (w > 0 && h > 0 && (pad->priv->width != (guint) w || pad->priv->height != (guint) h)) {
 		pad->priv->width = (guint) w;
 		pad->priv->height = (guint) h;
@@ -1526,9 +1611,24 @@ xpad_pad_resize_handle_pressed (GtkGestureClick *gesture, gint n_press, gdouble 
 	xpad_pad_begin_window_resize (handle, gesture, xpad_pad_handle_edge (GTK_WIDGET (pad), pos));
 }
 
+/* Keep the expanded height in the saved metadata. */
+static void
+top_click (GtkGestureClick *click, int count, double x, double y, XpadPad *pad)
+{
+	if (count != 2 || y > 13 || x < 12 || x > gtk_widget_get_width (GTK_WIDGET (pad)) - 12) return;
+	gtk_gesture_set_state (GTK_GESTURE (click), GTK_EVENT_SEQUENCE_CLAIMED);
+	pad->priv->collapsed = !pad->priv->collapsed;
+	gtk_window_set_default_size (GTK_WINDOW (pad), pad->priv->width,
+	                             pad->priv->collapsed ? 40 : pad->priv->height);
+}
 static void
 xpad_pad_setup_resize_handles (XpadPad *pad)
 {
+	GtkGesture *top = gtk_gesture_click_new ();
+	gtk_gesture_single_set_button (GTK_GESTURE_SINGLE (top), GDK_BUTTON_PRIMARY);
+	gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (top), GTK_PHASE_CAPTURE);
+	g_signal_connect (top, "pressed", G_CALLBACK (top_click), pad);
+	gtk_widget_add_controller (GTK_WIDGET (pad), GTK_EVENT_CONTROLLER (top));
 	static const struct {
 		int pos;
 		GtkAlign halign;
@@ -2066,6 +2166,8 @@ xpad_pad_install_actions (XpadPad *pad)
 {
 	static const struct { const char *name; GCallback cb; } simple[] = {
 		{ "new",         G_CALLBACK (xpad_pad_spawn) },
+		{ "restore", G_CALLBACK (restore_deleted) },
+		{ "empty-trash", G_CALLBACK (clear_deleted) },
 		{ "delete",      G_CALLBACK (xpad_pad_delete) },
 		{ "reload",      G_CALLBACK (xpad_pad_load_content) },
 		{ "close",       G_CALLBACK (xpad_pad_close) },
@@ -2117,6 +2219,11 @@ menu_get_popup_no_highlight_model (XpadPad *pad)
 	GMenu *file = g_menu_new ();
 	g_menu_append (file, _("_New"), "pad.new");
 	g_menu_append (file, _("_Delete"), "pad.delete");
+	GMenu *recovery = g_menu_new ();
+	g_menu_append (recovery, _("Restore last deleted note"), "pad.restore");
+	g_menu_append (recovery, _("Erase deleted notes…"), "pad.empty-trash");
+	g_menu_append_submenu (file, _("Deleted notes"), G_MENU_MODEL (recovery));
+	g_object_unref (recovery);
 	g_menu_append (file, _("_Reload"), "pad.reload");
 	g_menu_append (file, _("_Close"), "pad.close");
 	g_menu_append_section (menu, NULL, G_MENU_MODEL (file));

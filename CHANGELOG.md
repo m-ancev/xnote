@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve pictures during undo and redo, keep unreadable image records and speed up serialization of image-heavy notes.
+- Add file drops, full-size previews, plain paste and double-click collapse.
+- Keep the last ten deleted notes locally and provide a Fedora profile snapshot command.
+
 - Add Fedora packaging, standalone startup, last-note exit and a Shift+Delete shortcut that takes priority over Cut.
 - Embed pasted images in note files and resize their previews with the window.
 

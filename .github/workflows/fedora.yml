@@ -1,0 +1,36 @@
+name: Fedora RPM
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: fedora:45
+    timeout-minutes: 20
+    steps:
+      - name: Install build tools
+        run: dnf install -y git rpm-build redhat-rpm-config gcc make autoconf automake libtool gettext-devel intltool gtk4-devel libadwaita-devel gtksourceview5-devel dbus-daemon python3 xorg-x11-server-Xvfb xorg-x11-xauth
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and test the committed source
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          packaging/fedora/build.sh
+          rpm -qp --list dist/x86_64/xnote-*.rpm
+      - name: Test file drop, PNG size, pixel integrity and reopening
+        run: |
+          autoreconf -fi
+          ./configure
+          make -C src xpad-text-buffer.o
+          gcc -Wno-deprecated-declarations tests/image-drop.c src/xpad-text-buffer.o $(pkg-config --cflags --libs gtksourceview-5 libadwaita-1) -o tests/image-drop
+          GTK_A11Y=none xvfb-run -a ./tests/image-drop
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fedora-rpms
+          path: dist/**/*.rpm
+          if-no-files-found: error

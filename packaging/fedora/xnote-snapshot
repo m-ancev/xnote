@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Create a private, independently readable profile before a downgrade.
+set -euo pipefail
+umask 077
+profile="${XDG_CONFIG_HOME:-$HOME/.config}/xnote"
+if [[ -S "$profile/server" ]]; then
+    echo "Quit XNote before taking a snapshot." >&2
+    exit 1
+fi
+[[ -d "$profile" ]] || { echo "No profile found." >&2; exit 1; }
+parent="${XDG_STATE_HOME:-$HOME/.local/state}/xnote-snapshots"
+mkdir -p "$parent"
+snapshot=$(mktemp -d "$parent/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+cp -a -- "$profile" "$snapshot/xnote"
+diff -qr -- "$profile" "$snapshot/xnote"
+printf 'Snapshot verified in %s\nTo open after reinstalling the image-enabled editor, quit XNote and run\nXDG_CONFIG_HOME=%q xnote\n' "$snapshot" "$snapshot"

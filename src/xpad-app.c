@@ -241,8 +241,6 @@ xpad_app_init (int argc, char **argv)
 	g_idle_add ((GSourceFunc)xpad_app_first_idle_check, pad_group);
 
 	if (first_time) {
-		g_object_set (settings, "autostart-xpad", TRUE, NULL);
-		show_help ();
 	}
 
 	/* Keep server_filename allocated until xpad_app_quit() unlinks the socket. */
@@ -717,37 +715,16 @@ register_stock_icons (void)
 static gboolean
 xpad_app_first_idle_check (XpadPadGroup *group)
 {
-	static guint tries = 0;
-
-	/* We do this check at the first idle rather than immediately during
-	   start because we want to give the tray time to become embedded.
-	   has_indicator is only meaningful once the async bus-name and
-	   watcher-presence queries resolve — until then, retry briefly instead
-	   of racing them (a lost race showed all pads / quit spuriously). */
-	if (!xpad_tray_ready () && tries++ < 30) {
-		g_timeout_add (100, (GSourceFunc) xpad_app_first_idle_check, group);
-		return FALSE;
-	}
-
-	if (!xpad_tray_has_indicator () &&
-	    xpad_pad_group_num_visible_pads (group) == 0)
-	{
-		if (pads_loaded_on_start > 0)
-			/* So we loaded xpad, there's no tray, and there's only hidden
-			   pads...  Probably previously had tray open but we failed
-			   this time.  Show all pads as a last resort.  This shouldn't
-			   happen in normal operation. */
-			xpad_pad_group_show_all (group);
+	/* Recover a single note even when the previous session hid them all. */
+	if (!xpad_pad_group_num_visible_pads (group)) {
+		GSList *pads = xpad_pad_group_get_pads (group);
+		if (pads)
+			gtk_window_present (GTK_WINDOW (pads->data));
 		else
-		{
-			if (xpad_app_is_running ())
-				xpad_app_quit ();
-			else
-				exit (0);
-		}
+			gtk_window_present (GTK_WINDOW (xpad_pad_new (group, settings)));
+		g_slist_free (pads);
 	}
-
-	return FALSE;
+	return G_SOURCE_REMOVE;
 }
 
 /* Scans config directory for pad files and loads them. */
@@ -948,19 +925,16 @@ xpad_app_read_from_proc_file (void)
 
 	if (!process_remote_args (&argc, &argv, TRUE, settings))
 	{
-		/* if there were no non-local arguments, insert --new as argument */
-		gint c = 2;
-		gchar **v = NULL;
-		unsigned long int my_size = 0;
-		/* safe cast */
-		my_size = sizeof (gchar *) * (long unsigned) c;
-		v = g_malloc (my_size);
-		v[0] = PACKAGE;
-		v[1] = "--new";
-
-		process_remote_args (&c, &v, TRUE, settings);
-
-		g_free (v);
+		/* Normal relaunch raises an existing note instead of adding blanks. */
+		xpad_app_first_idle_check (pad_group);
+		GSList *pads = xpad_pad_group_get_pads (pad_group);
+		for (GSList *l = pads; l; l = l->next) {
+			if (gtk_widget_get_visible (l->data)) {
+				gtk_window_present (GTK_WINDOW (l->data));
+				break;
+			}
+		}
+		g_slist_free (pads);
 	}
 
 	/* restore standard singleton->priv->output */
@@ -1207,7 +1181,7 @@ process_remote_args (gint *argc, gchar **argv[], gboolean have_gtk, XpadSettings
 			xpad_pad_group_toggle_hide (pad_group);
 		}
 
-		if (xpad_settings && !option_hide && !option_show) {
+		if (is_startup && xpad_settings && !option_hide && !option_show) {
 			guint display_pads =
 				xpad_settings_get_effective_startup_display (xpad_settings);
 

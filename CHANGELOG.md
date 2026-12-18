@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Preserve pictures during undo and redo, keep unreadable image records and speed up serialization of image-heavy notes.
+- Add file drops, full-size previews, plain paste and double-click collapse.
+- Keep the last ten deleted notes locally and provide a Fedora profile snapshot command.
+
+- Add Fedora packaging, standalone startup, last-note exit and a Shift+Delete shortcut that takes priority over Cut.
+- Embed pasted images in note files and resize their previews with the window.
+
 ## 3.3.5 — 2026-12-01
 
 - Add a strictly confined `core26` Snap (`xnote`, with the backup helper as `xnote.cloud-backup`), built and smoke-tested on a headless Wayland compositor in CI and attached to GitHub Releases. The scheduled-backup timers and the GNOME Shell placement extension are not part of the Snap. Encrypted-backup passphrase caching needs `snap connect xnote:password-manager-service`.

@@ -67,14 +67,14 @@ jobs:
             exit 1
           fi
       # --inline-suppr honours the cppcheck-suppress comments in src/.
-      # cppcheck cannot expand G_DEFINE_TYPE_WITH_PRIVATE and reports every
+      # cppcheck cannot expand the GObject type macros and reports every
       # file that uses it, so that generated GObject boilerplate is defined
       # away. The desktop file and AppStream metadata are make's output.
       - name: Lint
         run: |
           shellcheck tests/wayland-smoke.sh scripts/build-deb.sh scripts/check-deb.sh
           cppcheck --enable=warning,performance,portability --inline-suppr \
-            --error-exitcode=1 -q -D'G_DEFINE_TYPE_WITH_PRIVATE(TN,t_n,T_P)=' src/
+            --error-exitcode=1 -q -D'G_DEFINE_TYPE_WITH_CODE(TN,t_n,T_P,code)=' -D'G_DEFINE_TYPE_WITH_PRIVATE(TN,t_n,T_P)=' src/
           desktop-file-validate data/xnote.desktop
           appstreamcli validate --no-net data/tech.norvi.xnote.metainfo.xml
           cd cloud-helper && go vet -mod=vendor ./...
